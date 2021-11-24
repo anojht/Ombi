@@ -41,12 +41,12 @@ namespace Ombi.Settings.Settings
                 var model = obj;
 
                 return model;
-            }, DateTime.Now.AddHours(2));
+            }, DateTimeOffset.Now.AddHours(2));
         }
 
         public async Task<T> GetSettingsAsync()
         {
-            return await _cache.GetOrAdd(CacheName, async () =>
+            return await _cache.GetOrAddAsync(CacheName, async () =>
             {
                 var result = await Repo.GetAsync(EntityName);
                 if (result == null)
@@ -61,7 +61,7 @@ namespace Ombi.Settings.Settings
                 var model = obj;
 
                 return model;
-            }, DateTime.Now.AddHours(2));
+            }, DateTimeOffset.Now.AddHours(5));
         }
 
         public bool SaveSettings(T model)
@@ -154,25 +154,6 @@ namespace Ombi.Settings.Settings
         {
             return settings.Content;
             //return _protector.Unprotect(settings.Content);
-        }
-
-        private bool _disposed;
-        protected virtual void Dispose(bool disposing)
-        {
-            if (_disposed)
-                return;
-
-            if (disposing)
-            {
-                Repo?.Dispose();
-            }
-            _disposed = true;
-        }
-
-        public void Dispose()
-        {
-            Dispose(true);
-            GC.SuppressFinalize(this);
         }
     }
 }

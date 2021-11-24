@@ -1,72 +1,36 @@
-﻿using System;
-using System.ComponentModel.DataAnnotations.Schema;
-using Newtonsoft.Json;
-using Ombi.Helpers;
-
-namespace Ombi.Settings.Settings.Models
+﻿namespace Ombi.Settings.Settings.Models
 {
     public class CustomizationSettings : Settings
     {
         public string ApplicationName { get; set; }
         public string ApplicationUrl { get; set; }
-        public bool Mobile { get; set; }
-        public string CustomCssLink { get; set; }
+        public string CustomCss { get; set; }
         public bool EnableCustomDonations { get; set; }
         public string CustomDonationUrl { get; set; }
         public string CustomDonationMessage { get; set; }
         public string Logo { get; set; }
-
-        public string PresetThemeName { get; set; }
-        public string PresetThemeContent { get; set; }
         public bool RecentlyAddedPage { get; set; }
+        public bool UseCustomPage { get; set; }
+        public bool HideAvailableFromDiscover { get; set; }
 
-        [NotMapped]
-        public string PresetThemeVersion
+        public string AddToUrl(string part)
         {
-            get
+            var appUrl = ApplicationUrl;
+            if (string.IsNullOrEmpty(appUrl))
             {
-                if (HasPresetTheme)
-                {
-                    var parts = PresetThemeName.Split('-');
-                    return parts[3].Replace(".css", string.Empty);
-                }
-                return string.Empty;
-            }
-        }
-
-        [NotMapped]
-        public string PresetThemeDisplayName
-        {
-            get
-            {
-                if (HasPresetTheme)
-                {
-                    var parts = PresetThemeName.Split('-');
-                    return parts[1];
-                }
-                return string.Empty;
-            }
-        }
-
-        [NotMapped]
-        public bool HasPresetTheme => PresetThemeName.HasValue() || PresetThemeContent.HasValue();
-
-        public void AddToUrl(string part)
-        {
-            if (string.IsNullOrEmpty(ApplicationUrl))
-            {
-                ApplicationUrl = part;
+                return null;
             }
 
-            if (ApplicationUrl.EndsWith("/"))
+            if (appUrl.EndsWith("/"))
             {
-                ApplicationUrl.Remove(ApplicationUrl.Length - 1);
+                appUrl = appUrl.Remove(ApplicationUrl.Length - 1);
             }
             if (!part.StartsWith("/"))
             {
                 part = "/" + part;
             }
-            ApplicationUrl = ApplicationUrl + part;
+            appUrl = appUrl + part;
+            return appUrl;
         }
     }
 }

@@ -25,9 +25,10 @@ namespace Ombi.Api
         public string Endpoint { get; }
         public string BaseUrl { get; }
         public HttpMethod HttpMethod { get; }
-
+        public bool IgnoreErrors { get; set; }
         public bool Retry { get; set; }
         public List<HttpStatusCode> StatusCodeToRetry { get; set; } = new List<HttpStatusCode>();
+        public bool IgnoreBaseUrlAppend { get; set; }
 
         public Action<string> OnBeforeDeserialization { get; set; }
 
@@ -38,7 +39,7 @@ namespace Ombi.Api
                 var sb = new StringBuilder();
                 if (!string.IsNullOrEmpty(BaseUrl))
                 {
-                    sb.Append(!BaseUrl.EndsWith("/") ? string.Format("{0}/", BaseUrl) : BaseUrl);
+                    sb.Append(!BaseUrl.EndsWith("/") && !IgnoreBaseUrlAppend ? string.Format("{0}/", BaseUrl) : BaseUrl);
                 }
                 sb.Append(Endpoint.StartsWith("/") ? Endpoint.Remove(0, 1) : Endpoint);
                 return sb.ToString();
@@ -92,24 +93,7 @@ namespace Ombi.Api
         public void AddQueryString(string key, string value)
         {
             if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(value)) return;
-
-            var builder = new UriBuilder(FullUri);
-            var startingTag = string.Empty;
-            var hasQuery = false;
-            if (string.IsNullOrEmpty(builder.Query))
-            {
-                startingTag = "?";
-            }
-            else
-            {
-                hasQuery = true;
-                startingTag = builder.Query.Contains("?") ? "&" : "?";
-            }
-            builder.Query = hasQuery
-                ? $"{builder.Query}{startingTag}{key}={value}"
-                : $"{startingTag}{key}={value}";
-
-            _modified = builder.Uri;
+            _modified = FullUri.AddQueryParameter(key, value);
         }
 
         public void AddJsonBody(object obj)

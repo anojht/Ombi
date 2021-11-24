@@ -1,32 +1,20 @@
-﻿using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using System.Net;
-using System.Security.Principal;
-using System.Threading.Tasks;
-using AutoMapper;
+﻿using AutoMapper;
 using AutoMapper.EquivalencyExpression;
-using Hangfire;
-using Hangfire.Console;
-using Hangfire.Dashboard;
-using Hangfire.SQLite;
-using Microsoft.ApplicationInsights.Extensibility;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.SpaServices.Webpack;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.StaticFiles;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Ombi.Core.Authentication;
 using Ombi.Core.Settings;
 using Ombi.DependencyInjection;
+using Ombi.Extensions;
 using Ombi.Helpers;
+using Ombi.Hubs;
 using Ombi.Mapping;
 using Ombi.Schedule;
 using Ombi.Settings.Settings.Models;
@@ -34,65 +22,48 @@ using Ombi.Store.Context;
 using Ombi.Store.Entities;
 using Ombi.Store.Repository;
 using Serilog;
-using Serilog.Events;
+using System;
+using System.IO;
+using Microsoft.AspNetCore.StaticFiles.Infrastructure;
+using Microsoft.Extensions.Hosting;
+using Newtonsoft.Json;
+using ILogger = Serilog.ILogger;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Ombi.HealthChecks;
+using Ombi.Attributes;
 
 namespace Ombi
 {
     public class Startup
     {
-        public static StoragePathSingleton StoragePath => StoragePathSingleton.Instance;
-        public Startup(IHostingEnvironment env)
+        public static StartupSingleton StoragePath => StartupSingleton.Instance;
+
+        public Startup(IWebHostEnvironment env)
         {
             Console.WriteLine(env.ContentRootPath);
             var builder = new ConfigurationBuilder()
                 .SetBasePath(env.ContentRootPath)
-                .AddJsonFile("appsettings.json", false, false)
+                .AddJsonFile("appsettings.json", false, true)
                 .AddJsonFile($"appsettings.{env.EnvironmentName}.json", true)
                 .AddEnvironmentVariables();
             Configuration = builder.Build();
 
-            //if (env.IsDevelopment())
-            //{
-            Serilog.ILogger config;
-            if (string.IsNullOrEmpty(StoragePath.StoragePath))
-            {
-                config = new LoggerConfiguration()
-                    .MinimumLevel.Debug()
-                    .WriteTo.RollingFile(Path.Combine(env.ContentRootPath, "Logs", "log-{Date}.txt"))
-                    .CreateLogger();
-            }
-            else
-            {
-                config = new LoggerConfiguration()
-                    .MinimumLevel.Debug()
-                    .WriteTo.RollingFile(Path.Combine(StoragePath.StoragePath, "Logs", "log-{Date}.txt"))
-                    .CreateLogger();
-            }
+            ILogger config = new LoggerConfiguration()
+                .MinimumLevel.Debug()
+                .WriteTo.RollingFile(Path.Combine(StoragePath.StoragePath.IsNullOrEmpty() ? env.ContentRootPath : StoragePath.StoragePath, "Logs", "log-{Date}.txt"))
+                .CreateLogger();
+
             Log.Logger = config;
-
-
-            //}
-            //if (env.IsProduction())
-            //{
-            //    Log.Logger = new LoggerConfiguration()
-            //        .MinimumLevel.Debug()
-            //        .WriteTo.RollingFile(Path.Combine(env.ContentRootPath, "Logs", "log-{Date}.txt"))
-            //        .WriteTo.SQLite("Ombi.db", "Logs", LogEventLevel.Debug)
-            //        .CreateLogger();
-            //}
         }
 
         public IConfigurationRoot Configuration { get; }
 
         // This method gets called by the runtime. Use this method to add services to the container.
-        public IServiceProvider ConfigureServices(IServiceCollection services)
+        public void ConfigureServices(IServiceCollection services)
         {
-            TelemetryConfiguration.Active.DisableTelemetry = true;
-            // Add framework services.
-            services.AddDbContext<OmbiContext>();
-
             services.AddIdentity<OmbiUser, IdentityRole>()
                 .AddEntityFrameworkStores<OmbiContext>()
+                .AddRoles<IdentityRole>()
                 .AddDefaultTokenProviders()
                 .AddUserManager<OmbiUserManager>();
 
@@ -106,103 +77,90 @@ namespace Ombi
                 options.User.AllowedUserNameCharacters = string.Empty;
             });
 
+            var hcBuilder = services.AddHealthChecks();
+            hcBuilder.AddOmbiHealthChecks();
+            services.ConfigureDatabases(hcBuilder);
+            //services.AddHealthChecksUI(setupSettings: setup =>
+            //{
+            //    setup.AddHealthCheckEndpoint("Ombi", "/health");
+            //});
             services.AddMemoryCache();
+            services.AddLazyCache();
+            services.AddHttpClient();
 
-            services.AddJwtAuthentication(Configuration);
+            services.AddJwtAuthentication();
 
             services.AddMvc()
-                .AddJsonOptions(x => x.SerializerSettings.ReferenceLoopHandling = Newtonsoft.Json.ReferenceLoopHandling.Ignore);
+                .AddNewtonsoftJson(x => x.SerializerSettings.ReferenceLoopHandling = ReferenceLoopHandling.Ignore);
 
             services.AddOmbiMappingProfile();
-            services.AddAutoMapper(expression =>
-            {
-                expression.AddCollectionMappers();
-            });
+            services.AddAutoMapper(expression => expression.AddCollectionMappers());
 
             services.RegisterApplicationDependencies(); // Ioc and EF
             services.AddSwagger();
             services.AddAppSettingsValues(Configuration);
+            services.AddScoped<WizardActionFilter>();
 
-            var i = StoragePathSingleton.Instance;
-            if (string.IsNullOrEmpty(i.StoragePath))
+            services.AddCors(o => o.AddPolicy("MyPolicy", builder =>
             {
-                i.StoragePath = string.Empty;
-            }
-            var sqliteStorage = $"Data Source={Path.Combine(i.StoragePath, "Schedules.db")};";
+                builder.AllowAnyHeader()
+                    .AllowAnyMethod()
+                    .SetIsOriginAllowed(isOriginAllowed: _ => true)
+                    .AllowCredentials();
+            }));
 
-            services.AddHangfire(x =>
-            {
-                x.UseSQLiteStorage(sqliteStorage);
-                x.UseActivator(new IoCJobActivator(services.BuildServiceProvider()));
-                //x.UseConsole();
-            });
+            services.AddMvc();
+            services.AddSignalR();
+            services.AddSpaStaticFiles(configuration => configuration.RootPath = "ClientApp/dist");
 
-
-            // Build the intermediate service provider
-            return services.BuildServiceProvider();
         }
 
         // This method gets called by the runtime. Use this method to configure the HTTP request pipeline.
-        public void Configure(IApplicationBuilder app, IHostingEnvironment env, ILoggerFactory loggerFactory,
-            IMemoryCache cache, IServiceProvider serviceProvider)
+        public void Configure(IApplicationBuilder app, ILoggerFactory loggerFactory, IServiceProvider serviceProvider)
         {
             app.UseForwardedHeaders(new ForwardedHeadersOptions
             {
                 ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
             });
 
-            var ctx = serviceProvider.GetService<IOmbiContext>();
-            loggerFactory.AddSerilog();
+            serviceProvider.UseQuartz().GetAwaiter().GetResult();
 
-            if (env.IsDevelopment())
+            var ctx = serviceProvider.GetService<OmbiContext>();
+            loggerFactory.AddSerilog();
+            var ombiService =
+                serviceProvider.GetService<ISettingsService<OmbiSettings>>();
+            var settings = ombiService.GetSettings();
+
+            var sharedOptions = new SharedOptions();
+            if (settings.BaseUrl.HasValue())
             {
-                app.UseDeveloperExceptionPage();
-                app.UseWebpackDevMiddleware(new WebpackDevMiddlewareOptions
+                if (settings.BaseUrl.EndsWith("/"))
                 {
-                    HotModuleReplacement = true,
-                    ConfigFile = "webpack.dev.js"
-                });
+                    settings.BaseUrl = settings.BaseUrl.Remove(settings.BaseUrl.Length - 1, 1);
+                }
+                sharedOptions.RequestPath = settings.BaseUrl;
             }
 
-            var ombiService =
-                app.ApplicationServices.GetService<ISettingsService<OmbiSettings>>();
-            var settings = ombiService.GetSettings();
+            app.UseSpaStaticFiles(new StaticFileOptions(sharedOptions));
+
+
             if (settings.ApiKey.IsNullOrEmpty())
             {
                 // Generate a API Key
                 settings.ApiKey = Guid.NewGuid().ToString("N");
+                settings.CollectAnalyticData = true; // Since this is a first setup, enable analytical data collection
                 ombiService.SaveSettings(settings);
             }
 
-            // Check if it's in the startup args
-            var appConfig = serviceProvider.GetService<IApplicationConfigRepository>();
-            var baseUrl = appConfig.Get(ConfigurationTypes.BaseUrl).Result;
-            if (baseUrl != null)
-            {
-                if (baseUrl.Value.HasValue())
-                {
-                    settings.BaseUrl = baseUrl.Value;
-                    ombiService.SaveSettings(settings);
-                }
-            }
             if (settings.BaseUrl.HasValue())
             {
                 app.UsePathBase(settings.BaseUrl);
             }
 
-            app.UseHangfireServer(new BackgroundJobServerOptions { WorkerCount = 1, ServerTimeout = TimeSpan.FromDays(1), ShutdownTimeout = TimeSpan.FromDays(1)});
-            app.UseHangfireDashboard(settings.BaseUrl.HasValue() ? $"{settings.BaseUrl}/hangfire" : "/hangfire",
-                new DashboardOptions
-                {
-                    Authorization = new[] { new HangfireAuthorizationFilter() }
-                });
-            GlobalJobFilters.Filters.Add(new AutomaticRetryAttribute { Attempts = 3 });
-            
-            // Setup the scheduler
-            var jobSetup = app.ApplicationServices.GetService<IJobSetup>();
-            jobSetup.Setup();
             ctx.Seed();
-            
+            var settingsctx = serviceProvider.GetService<SettingsContext>();
+            settingsctx.Seed();
+
             var provider = new FileExtensionContentTypeProvider { Mappings = { [".map"] = "application/octet-stream" } };
 
             app.UseStaticFiles(new StaticFileOptions()
@@ -210,37 +168,54 @@ namespace Ombi
                 ContentTypeProvider = provider,
             });
 
-            app.UseAuthentication();
-
             app.UseMiddleware<ErrorHandlingMiddleware>();
+            app.UseMiddleware<ApiKeyMiddlewear>();
+            app.UseRouting();
 
-            app.ApiKeyMiddlewear(serviceProvider);
+            app.UseAuthentication();
+            app.UseAuthorization();
+
+
+            app.UseCors("MyPolicy");
             app.UseSwagger();
             app.UseSwaggerUI(c =>
             {
-                c.SwaggerEndpoint("/swagger/v1/swagger.json", "My API V1");
+                if (settings.BaseUrl.HasValue())
+                {
+                    c.SwaggerEndpoint($"{settings.BaseUrl}/swagger/v1/swagger.json", "Ombi API");
+                }
+                else
+                {
+                    c.SwaggerEndpoint("/swagger/v1/swagger.json", "Ombi API");
+                }
             });
-            
-            app.UseMvc(routes =>
+
+            app.UseEndpoints(endpoints =>
             {
-                routes.MapRoute(
-                    name: "default",
-                    template: "{controller=Home}/{action=Index}/{id?}");
-
-                routes.MapSpaFallbackRoute(
-                    name: "spa-fallback",
-                    defaults: new { controller = "Home", action = "Index" });
+                endpoints.MapControllers();
+                endpoints.MapHub<NotificationHub>("/hubs/notification");
+                if (!settings.DisableHealthChecks)
+                {
+                    endpoints.MapHealthChecks("/health", new HealthCheckOptions
+                    {
+                        Predicate = _ => true,
+                        //ResponseWriter = UIResponseWriter.WriteHealthCheckUIResponse
+                    });
+                    //endpoints.MapHealthChecksUI(opts =>
+                    //{
+                    //    opts.AddCustomStylesheet("HealthCheck.css");
+                    //});
+                }
             });
 
-            ombiService.Dispose();
-        }
-    }
+            app.UseSpa(spa =>
+            {
+                spa.Options.SourcePath = "ClientApp";
+#if DEBUG
+                spa.UseProxyToSpaDevelopmentServer("http://localhost:3578");
+#endif
+            });
 
-    public class HangfireAuthorizationFilter : IDashboardAuthorizationFilter
-    {
-        public bool Authorize(DashboardContext context)
-        {
-            return true;
         }
     }
 }

@@ -1,6 +1,4 @@
-﻿using Ombi.Core.Settings.Models.External;
-
-namespace Ombi.Settings.Settings.Models.External
+﻿namespace Ombi.Settings.Settings.Models.External
 {
     public class RadarrSettings : ExternalSettings
     {
@@ -10,5 +8,6 @@ namespace Ombi.Settings.Settings.Models.External
         public string DefaultRootPath { get; set; }
         public bool AddOnly { get; set; }
         public string MinimumAvailability { get; set; }
+        public bool ScanForAvailability { get; set; }
     }
 }

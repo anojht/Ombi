@@ -12,16 +12,19 @@ using Ombi.Helpers;
 using Ombi.Store.Entities;
 using Ombi.Store.Entities.Requests;
 using Ombi.Store.Repository.Requests;
+using Microsoft.Extensions.Logging;
 
 namespace Ombi.Core.Helpers
 {
     public class TvShowRequestBuilder
     {
+        private readonly ILogger _logger;
 
-        public TvShowRequestBuilder(ITvMazeApi tvApi, IMovieDbApi movApi)
+        public TvShowRequestBuilder(ITvMazeApi tvApi, IMovieDbApi movApi, ILogger logger)
         {
             TvApi = tvApi;
             MovieDbApi = movApi;
+            _logger = logger;
         }
         
         private ITvMazeApi TvApi { get; }
@@ -35,14 +38,18 @@ namespace Ombi.Core.Helpers
         public TvRequests NewRequest { get; protected set; }
         protected TvMazeShow ShowInfo { get; set; }
         protected List<TvSearchResult> Results { get; set; }
+        protected TvSearchResult TheMovieDbRecord { get; set; }
 
         public async Task<TvShowRequestBuilder> GetShowInfo(int id)
         {
             ShowInfo = await TvApi.ShowLookupByTheTvDbId(id);
             Results = await MovieDbApi.SearchTv(ShowInfo.name);
-            foreach (TvSearchResult result in Results) {
-                if (result.Name == ShowInfo.name)
-                {                  
+            foreach (TvSearchResult result in Results)
+            {
+                if (result.Name.Equals(ShowInfo.name, StringComparison.InvariantCultureIgnoreCase))
+                {
+                    _logger.LogInformation($"Found matching MovieDb entry for show name {ShowInfo.name}");
+                    TheMovieDbRecord = result;
                     var showIds = await MovieDbApi.GetTvExternals(result.Id);
                     ShowInfo.externals.imdb = showIds.imdb_id;
                     BackdropPath = result.BackdropPath;
@@ -55,23 +62,25 @@ namespace Ombi.Core.Helpers
             FirstAir = dt;
 
             // For some reason the poster path is always http
-            PosterPath = ShowInfo.image?.medium.Replace("http:", "https:");
+            PosterPath = ShowInfo.image?.medium.ToHttpsUrl();
 
             return this;
         }
-        
+
         public TvShowRequestBuilder CreateChild(TvRequestViewModel model, string userId)
         {
             ChildRequest = new ChildRequests
             {
-                Id = model.TvDbId,
+                Id = model.TvDbId, // This is set to 0 after the request rules have run, the request rules needs it to identify the request
                 RequestType = RequestType.TvShow,
                 RequestedDate = DateTime.UtcNow,
                 Approved = false,
                 RequestedUserId = userId,
                 SeasonRequests = new List<SeasonRequests>(),
                 Title = ShowInfo.name,
-                SeriesType = ShowInfo.type.Equals("Animation", StringComparison.CurrentCultureIgnoreCase) ? SeriesType.Anime : SeriesType.Standard
+                ReleaseYear = FirstAir,
+                RequestedByAlias = model.RequestedByAlias,
+                SeriesType = ShowInfo.genres.Any( s => s.Equals("Anime", StringComparison.InvariantCultureIgnoreCase)) ? SeriesType.Anime : SeriesType.Standard
             };
 
             return this;
@@ -111,7 +120,7 @@ namespace Ombi.Core.Helpers
                                     EpisodeNumber = ep.number,
                                     AirDate = FormatDate(ep.airdate),
                                     Title = ep.name,
-                                    Url = ep.url
+                                    Url = ep.url.ToHttpsUrl()
                                 }
                             },
                             SeasonNumber = ep.season,
@@ -124,7 +133,7 @@ namespace Ombi.Core.Helpers
                             EpisodeNumber = ep.number,
                             AirDate = FormatDate(ep.airdate),
                             Title = ep.name,
-                            Url = ep.url
+                            Url = ep.url.ToHttpsUrl()
                         });
                     }
                 }
@@ -144,7 +153,7 @@ namespace Ombi.Core.Helpers
                             EpisodeNumber = ep.number,
                             AirDate = FormatDate(ep.airdate),
                             Title = ep.name,
-                            Url = ep.url
+                            Url = ep.url.ToHttpsUrl()
                         });
                     }
                 }
@@ -168,7 +177,7 @@ namespace Ombi.Core.Helpers
                             EpisodeNumber = ep.number,
                             AirDate = FormatDate(ep.airdate),
                             Title = ep.name,
-                            Url = ep.url
+                            Url = ep.url.ToHttpsUrl()
                         });
                     }
                 }
@@ -198,7 +207,7 @@ namespace Ombi.Core.Helpers
                                 EpisodeNumber = ep.number,
                                 AirDate = FormatDate(ep.airdate),
                                 Title = ep.name,
-                                Url = ep.url,
+                                Url = ep.url.ToHttpsUrl()
                             });
                         }
                     }
@@ -214,7 +223,7 @@ namespace Ombi.Core.Helpers
                                 EpisodeNumber = ep.number,
                                 AirDate = FormatDate(ep.airdate),
                                 Title = ep.name,
-                                Url = ep.url,
+                                Url = ep.url.ToHttpsUrl()
                             });
                             seasonRequests.Add(newRequest);
                         }
@@ -232,17 +241,19 @@ namespace Ombi.Core.Helpers
         
         public TvShowRequestBuilder CreateNewRequest(TvRequestViewModel tv)
         {
+            _logger.LogInformation($"Building Request for {ShowInfo.name} with Provider ID {TheMovieDbRecord?.Id ?? 0}");
             NewRequest = new TvRequests
             {
                 Overview = ShowInfo.summary.RemoveHtml(),
                 PosterPath = PosterPath,
                 Title = ShowInfo.name,
                 ReleaseDate = FirstAir,
+                ExternalProviderId = TheMovieDbRecord?.Id ?? 0,
                 Status = ShowInfo.status,
                 ImdbId = ShowInfo.externals?.imdb ?? string.Empty,
                 TvDbId = tv.TvDbId,
                 ChildRequests = new List<ChildRequests>(),
-                TotalSeasons = tv.Seasons.Count(),
+                TotalSeasons = tv.Seasons?.Count ?? 0,
                 Background = BackdropPath
             };
             NewRequest.ChildRequests.Add(ChildRequest);

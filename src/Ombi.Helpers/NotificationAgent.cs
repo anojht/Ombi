@@ -10,5 +10,8 @@
         Slack = 5,
         Mattermost = 6,
         Mobile = 7,
+        Gotify = 8,
+        Webhook = 9,
+        WhatsApp = 10
     }
 }

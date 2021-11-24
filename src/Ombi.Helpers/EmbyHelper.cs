@@ -1,17 +1,23 @@
-﻿using System;
-using System.Globalization;
-using System.Collections.Generic;
-using System.Text;
-
-namespace Ombi.Helpers
+﻿namespace Ombi.Helpers
 {
-    public class EmbyHelper
+    public static class EmbyHelper
     {
-        public static string GetEmbyMediaUrl(string mediaId)
+        public static string GetEmbyMediaUrl(string mediaId, string serverId, string customerServerUrl = null)
         {
-            var url =
-                $"http://app.emby.media/itemdetails.html?id={mediaId}";
-            return url;
+            //web/index.html#!/details|item
+            string path = "item";
+            if (customerServerUrl.HasValue())
+            {
+                if (!customerServerUrl.EndsWith("/"))
+                {
+                    return $"{customerServerUrl}/web/index.html#!/{path}?id={mediaId}&serverId={serverId}";
+                }
+                    return $"{customerServerUrl}web/index.html#!/{path}?id={mediaId}&serverId={serverId}";
+            }
+            else
+            {
+                return $"https://app.emby.media/web/index.html#!/{path}?id={mediaId}&serverId={serverId}";
+            }
         }
     }
 }

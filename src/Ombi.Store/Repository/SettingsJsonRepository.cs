@@ -12,29 +12,34 @@ namespace Ombi.Store.Repository
 {
     public class SettingsJsonRepository : ISettingsRepository
     {
-        public SettingsJsonRepository(IOmbiContext ctx, ICacheService mem)
+        public SettingsJsonRepository(SettingsContext ctx, ICacheService mem)
         {
             Db = ctx;
             _cache = mem;
         }
 
-        private IOmbiContext Db { get; }
+        private SettingsContext Db { get; }
         private readonly ICacheService _cache;
 
         public GlobalSettings Insert(GlobalSettings entity)
         {
             //_cache.Remove(GetName(entity.SettingsName));
+
             var settings = Db.Settings.Add(entity);
             Db.SaveChanges();
             return settings.Entity;
+
         }
 
         public async Task<GlobalSettings> InsertAsync(GlobalSettings entity)
         {
+
             //_cache.Remove(GetName(entity.SettingsName));
-            var settings = await Db.Settings.AddAsync(entity).ConfigureAwait(false);
-            await Db.SaveChangesAsync().ConfigureAwait(false);
+            var settings = await Db.Settings.AddAsync(entity);
+            await Db.SaveChangesAsync();
+
             return settings.Entity;
+
         }
 
 
@@ -43,8 +48,8 @@ namespace Ombi.Store.Repository
             //return _cache.GetOrCreate(GetName(pageName), entry =>
             //{
             //    entry.AbsoluteExpiration = DateTimeOffset.Now.AddHours(1);
-                var entity = Db.Settings.AsNoTracking().FirstOrDefault(x => x.SettingsName == pageName);
-                return entity;
+            var entity = Db.Settings.AsNoTracking().FirstOrDefault(x => x.SettingsName == pageName);
+            return entity;
             //});
         }
 
@@ -52,9 +57,9 @@ namespace Ombi.Store.Repository
         {
             //return await _cache.GetOrCreateAsync(GetName(settingsName), async entry =>
             //{
-                //entry.AbsoluteExpiration = DateTimeOffset.Now.AddHours(1);
-                var obj = await Db.Settings.AsNoTracking().FirstOrDefaultAsync(x => x.SettingsName == settingsName);
-                return obj;
+            //entry.AbsoluteExpiration = DateTimeOffset.Now.AddHours(1);
+            var obj = await Db.Settings.AsNoTracking().FirstOrDefaultAsync(x => x.SettingsName == settingsName);
+            return obj;
             //});
         }
 
@@ -62,19 +67,20 @@ namespace Ombi.Store.Repository
         {
             //_cache.Remove(GetName(entity.SettingsName));
             Db.Settings.Remove(entity);
-            await Db.SaveChangesAsync();
+            await InternalSaveChanges();
         }
 
         public async Task UpdateAsync(GlobalSettings entity)
         {
             //_cache.Remove(GetName(entity.SettingsName));
             Db.Update(entity);
-            await Db.SaveChangesAsync();
+            await InternalSaveChanges();
         }
 
         public void Delete(GlobalSettings entity)
         {
             //_cache.Remove(GetName(entity.SettingsName));
+
             Db.Settings.Remove(entity);
             Db.SaveChanges();
         }
@@ -91,23 +97,10 @@ namespace Ombi.Store.Repository
             return $"{entity}Json";
         }
 
-        private bool _disposed;
-        protected virtual void Dispose(bool disposing)
+        private async Task<int> InternalSaveChanges()
         {
-            if (_disposed)
-                return;
-
-            if (disposing)
-            {
-                Db?.Dispose();
-            }
-            _disposed = true;
-        }
-
-        public void Dispose()
-        {
-            Dispose(true);
-            GC.SuppressFinalize(this);
+            var r = await Db.SaveChangesAsync();
+            return r;
         }
     }
 }

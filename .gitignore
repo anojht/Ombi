@@ -20,6 +20,7 @@ x86/
 bld/
 [Bb]in/
 [Oo]bj/
+.sonarqube/
 
 # Visual Studio 2015 cache/options directory
 .vs/
@@ -243,3 +244,10 @@ _Pvt_Extensions
 # CAKE - C# Make
 /Tools/*
 *.db-journal
+
+# Ignore local vscode config
+*.vscode
+/src/Ombi/database.json
+/src/Ombi/databases.json
+/src/Ombi/healthchecksdb
+/src/Ombi/ClientApp/package-lock.json

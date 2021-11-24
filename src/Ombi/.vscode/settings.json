@@ -9,5 +9,16 @@
     "typescript.tsdk": "node_modules\\typescript\\lib",
     "cSpell.words": [
         "usermanagement"
+    ],
+    "conventionalCommits.scopes": [
+        "discover",
+        "request-limits",
+        "notifications",
+        "settings",
+        "user-management",
+        "newsletter",
+        "mass-email",
+        "issues",
+        "emby"
     ]
 }
